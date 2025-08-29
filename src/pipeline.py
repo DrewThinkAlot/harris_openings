@@ -9,7 +9,7 @@ from src.queries import harris_queries
 from src import firecrawl_client as fc
 from src.sweepers.tabc import fetch_tabc_pending_original
 from src.sweepers.houston_permits import fetch_sold_permits_restaurant_like
-from src.agents import run_crew_pipeline, ai_validate_candidates, ai_enrich_contacts
+from src.agents import ai_validate_candidates, ai_enrich_contacts
 from src.utils.matching import match_restaurants_with_government_data, get_matching_summary
 
 # Load environment variables from .env file
@@ -23,8 +23,7 @@ state = {
     "candidates": [],   # filtered by date
     "contacts": [],     # enriched contacts
     "tabc": [],         # tabc rows
-    "permits": [],      # permit rows
-    "crew_results": []  # crew ai results
+    "permits": []       # permit rows
 }
 
 def reset_state():
@@ -35,8 +34,7 @@ def reset_state():
         "candidates": [],
         "contacts": [],
         "tabc": [],
-        "permits": [],
-        "crew_results": []
+        "permits": []
     }
     log.info("🔄 State reset - ready for fresh pipeline run")
     log.log_pipeline_event("pipeline_started", {"pipeline_type": "state_reset"})
@@ -85,48 +83,11 @@ def _extract_with_retry(urls: list):
         log.warning(f"Extract failed for {len(urls)} URLs: {e}")
         return {"data": []}
 
-@app.command("run")
-def run_all():
-    """Run complete pipeline (Direct API approach)"""
-    reset_state()
-    discover()
-    contacts()
-    enrich()
-    export_csv()
 
-@app.command("crew-run")
-def crew_run_all():
-    """Run complete pipeline using CrewAI agents"""
-    reset_state()
-    try:
-        crew_result = run_crew_pipeline()
-        state["crew_results"] = [crew_result]
-        log.info("CrewAI pipeline completed successfully")
-        crew_export_csv()
-    except Exception as e:
-        log.error(f"CrewAI pipeline failed: {e}")
-        raise
 
-@app.command("run-both")
-def run_both():
-    """Run both Direct API and CrewAI pipelines"""
-    reset_state()
-    log.info("Starting both pipeline approaches...")
 
-    # Run direct API approach
-    discover()
-    contacts()
-    enrich()
 
-    # Run CrewAI approach
-    try:
-        crew_result = run_crew_pipeline()
-        state["crew_results"] = [crew_result]
-        log.info("Both pipelines completed successfully")
-    except Exception as e:
-        log.error(f"CrewAI pipeline failed, but direct API results are available: {e}")
 
-    export_both_csv()
 
 @app.command("hybrid-run")
 def hybrid_pipeline():
@@ -425,193 +386,15 @@ def contacts():
         "success_rate": len([c for c in contacts_out if c.get('emails') or c.get('phones')]) / len(contacts_out) if contacts_out else 0
     })
 
-@app.command()
-def enrich():
-    """Run TABC and Permit sweepers; attach matches by address/city keywords when possible."""
-    tabc = fetch_tabc_pending_original()
-    permits = fetch_sold_permits_restaurant_like()
-    state["tabc"] = tabc
-    state["permits"] = permits
-    log.info(f"TABC rows: {len(tabc)} | Permit rows: {len(permits)}")
-    # TODO: implement fuzzy matching between contacts/candidates and tabc/permits by addr/name.
 
-@app.command("export")
-def export_csv(path: str = "output/harris_openings.csv"):
-    rows = []
-    for c in state["contacts"] or state["candidates"]:
-        rows.append(c)
-    to_csv(rows, path)
-    log.info(f"Wrote {len(rows)} rows to {path}")
 
-def _parse_crew_result(result):
-    """Parse CrewAI result into structured restaurant data"""
-    if not result:
-        return None
 
-    # Convert result to string if it's not already
-    result_str = str(result)
 
-    # Try to extract structured data from the result
-    parsed_data = {
-        "restaurant_name": None,
-        "opening_date": None,
-        "city": "Houston",  # Default to Houston area
-        "emails": [],
-        "phones": [],
-        "source_url": None,
-        "contact_info": result_str,
-        "source": "CrewAI Pipeline"
-    }
 
-    # Look for restaurant names in the result
-    import re
 
-    # Restaurant name patterns
-    name_patterns = [
-        r'(?:restaurant|cafe|diner|bistro|grill|kitchen)\s*["""]?([^"""\n]+)["""]?',
-        r'([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*(?:\s+Restaurant|\s+Cafe|\s+Diner|\s+Bistro)?)',
-        r'(?:opening|opens|grand opening)\s+["""]?([^"""\n]+)["""]?'
-    ]
 
-    for pattern in name_patterns:
-        match = re.search(pattern, result_str, re.IGNORECASE)
-        if match:
-            parsed_data["restaurant_name"] = match.group(1).strip()
-            break
 
-    # Date patterns
-    date_patterns = [
-        r'(\d{4}-\d{2}-\d{2})',  # ISO format
-        r'(?:opening|opens|grand opening)\s+(?:on\s+)?([A-Za-z]+\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})',
-        r'([A-Za-z]+\s+\d{4})',  # Month Year
-        r'(?:in\s+)?([A-Za-z]+\s+\d{1,2}(?:st|nd|rd|th)?)'
-    ]
 
-    for pattern in date_patterns:
-        match = re.search(pattern, result_str, re.IGNORECASE)
-        if match:
-            raw_date = match.group(1).strip()
-            # Try to parse the date
-            try:
-                parsed_date = to_iso(raw_date)
-                if parsed_date:
-                    parsed_data["opening_date"] = parsed_date
-                    break
-            except:
-                continue
-
-    # Email extraction
-    email_pattern = r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b'
-    emails = re.findall(email_pattern, result_str, re.IGNORECASE)
-    parsed_data["emails"] = list(set(emails))
-
-    # Phone extraction
-    phone_patterns = [
-        r'\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}',
-        r'\d{3}[-.\s]\d{3}[-.\s]\d{4}',
-        r'\(\d{3}\)\s*\d{3}[-.\s]\d{4}'
-    ]
-    phones = []
-    for pattern in phone_patterns:
-        phones.extend(re.findall(pattern, result_str))
-    parsed_data["phones"] = list(set(phones))
-
-    # URL extraction
-    url_pattern = r'https?://[^\s<>"{}|\\^`\[\]]+'
-    urls = re.findall(url_pattern, result_str)
-    if urls:
-        # Filter out common unwanted URLs
-        filtered_urls = [url for url in urls if not any(skip in url.lower() for skip in ['linkedin.com', 'facebook.com', 'twitter.com', 'instagram.com'])]
-        if filtered_urls:
-            parsed_data["source_url"] = filtered_urls[0]
-
-    return parsed_data
-
-@app.command("crew-export")
-def crew_export_csv(path: str = "output/crew_harris_openings.csv"):
-    """Export CrewAI results with parsed structured data"""
-    rows = []
-    for result in state["crew_results"]:
-        # Try to parse the crew result into structured data
-        parsed_data = _parse_crew_result(result)
-
-        if parsed_data and parsed_data["restaurant_name"]:
-            # Successfully parsed structured data
-            row = {
-                "restaurant_name": parsed_data["restaurant_name"],
-                "opening_date": parsed_data["opening_date"] or "",
-                "city": parsed_data["city"],
-                "emails": ", ".join(parsed_data["emails"]),
-                "phones": ", ".join(parsed_data["phones"]),
-                "source_url": parsed_data["source_url"] or "",
-                "contact_info": parsed_data["contact_info"],
-                "source": parsed_data["source"]
-            }
-        else:
-            # Fallback to raw result if parsing failed
-            row = {
-                "restaurant_name": "CrewAI Result (Unparsed)",
-                "opening_date": "",
-                "city": "Houston",
-                "emails": "",
-                "phones": "",
-                "source_url": "",
-                "contact_info": str(result),
-                "source": "CrewAI Pipeline"
-            }
-
-        rows.append(row)
-
-    to_csv(rows, path)
-    log.info(f"Wrote {len(rows)} CrewAI rows to {path}")
-
-    # Summary
-    parsed_count = sum(1 for row in rows if "Unparsed" not in row["restaurant_name"])
-    log.info(f"📊 Successfully parsed {parsed_count}/{len(rows)} CrewAI results")
-
-@app.command("export-both")
-def export_both_csv(direct_path: str = "output/direct_harris_openings.csv", crew_path: str = "output/crew_harris_openings.csv"):
-    """Export results from both pipelines"""
-    # Export direct API results
-    direct_rows = []
-    for c in state["contacts"] or state["candidates"]:
-        direct_rows.append(c)
-    to_csv(direct_rows, direct_path)
-    
-    # Export CrewAI results
-    crew_rows = []
-    for result in state["crew_results"]:
-        # Try to parse the crew result into structured data
-        parsed_data = _parse_crew_result(result)
-
-        if parsed_data and parsed_data["restaurant_name"]:
-            # Successfully parsed structured data
-            crew_rows.append({
-                "restaurant_name": parsed_data["restaurant_name"],
-                "opening_date": parsed_data["opening_date"] or "",
-                "city": parsed_data["city"],
-                "emails": ", ".join(parsed_data["emails"]),
-                "phones": ", ".join(parsed_data["phones"]),
-                "source_url": parsed_data["source_url"] or "",
-                "contact_info": parsed_data["contact_info"],
-                "source": parsed_data["source"]
-            })
-        else:
-            # Fallback to raw result if parsing failed
-            crew_rows.append({
-                "restaurant_name": "CrewAI Result (Unparsed)",
-                "opening_date": "",
-                "city": "Houston",
-                "emails": "",
-                "phones": "",
-                "source_url": "",
-                "contact_info": str(result),
-                "source": "CrewAI Pipeline"
-            })
-    to_csv(crew_rows, crew_path)
-    
-    log.info(f"Wrote {len(direct_rows)} direct rows to {direct_path}")
-    log.info(f"Wrote {len(crew_rows)} CrewAI rows to {crew_path}")
 
 @app.command("hybrid-export")
 def export_hybrid_csv(path: str = "output/hybrid_harris_openings.csv"):
