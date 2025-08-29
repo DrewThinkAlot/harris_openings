@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Harris County Restaurant Openings - Pipeline Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="/static/css/style.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container-fluid">
+        <div class="row">
+            <!-- Sidebar -->
+            <nav class="col-md-3 col-lg-2 d-md-block bg-light sidebar">
+                <div class="position-sticky pt-3">
+                    <div class="text-center mb-4">
+                        <h5 class="sidebar-heading">
+                            <i class="fas fa-utensils text-primary"></i>
+                            Restaurant Pipeline
+                        </h5>
+                    </div>
+                    <ul class="nav flex-column">
+                        <li class="nav-item">
+                            <a class="nav-link active" href="#dashboard">
+                                <i class="fas fa-tachometer-alt"></i> Dashboard
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="#results">
+                                <i class="fas fa-table"></i> Results
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="#logs">
+                                <i class="fas fa-file-alt"></i> Logs
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </nav>
+
+            <!-- Main content -->
+            <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+                <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+                    <h1 class="h2">
+                        <i class="fas fa-search"></i> Harris County Restaurant Openings
+                    </h1>
+                    <div class="btn-toolbar mb-2 mb-md-0">
+                        <button id="runPipelineBtn" class="btn btn-primary me-2" onclick="runPipeline()">
+                            <i class="fas fa-play"></i> Run Pipeline
+                        </button>
+                        <button id="downloadBtn" class="btn btn-outline-secondary" onclick="downloadResults()" style="display: none;">
+                            <i class="fas fa-download"></i> Download Results
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Status Cards -->
+                <div class="row mb-4">
+                    <div class="col-md-3">
+                        <div class="card text-center">
+                            <div class="card-body">
+                                <i class="fas fa-clock fa-2x text-info mb-2"></i>
+                                <h5 class="card-title">Pipeline Status</h5>
+                                <p class="card-text">
+                                    <span id="statusText" class="badge bg-secondary">Ready</span>
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card text-center">
+                            <div class="card-body">
+                                <i class="fas fa-tasks fa-2x text-success mb-2"></i>
+                                <h5 class="card-title">Progress</h5>
+                                <p class="card-text">
+                                    <div class="progress">
+                                        <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%"></div>
+                                    </div>
+                                    <small id="progressText">0%</small>
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card text-center">
+                            <div class="card-body">
+                                <i class="fas fa-building fa-2x text-warning mb-2"></i>
+                                <h5 class="card-title">Restaurants Found</h5>
+                                <p class="card-text">
+                                    <span id="restaurantCount" class="h4 text-warning">-</span>
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card text-center">
+                            <div class="card-body">
+                                <i class="fas fa-clock fa-2x text-primary mb-2"></i>
+                                <h5 class="card-title">Last Run</h5>
+                                <p class="card-text">
+                                    <small id="lastRunTime">-</small>
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Current Step -->
+                <div class="alert alert-info" id="currentStepAlert" style="display: none;">
+                    <i class="fas fa-info-circle"></i>
+                    <strong>Current Step:</strong> <span id="currentStepText"></span>
+                </div>
+
+                <!-- Error Alert -->
+                <div class="alert alert-danger" id="errorAlert" style="display: none;">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <strong>Error:</strong> <span id="errorText"></span>
+                </div>
+
+                <!-- Results Table -->
+                <div class="card" id="resultsCard" style="display: none;">
+                    <div class="card-header">
+                        <h5 class="card-title mb-0">
+                            <i class="fas fa-table"></i> Pipeline Results
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-striped" id="resultsTable">
+                                <thead>
+                                    <tr id="tableHeader"></tr>
+                                </thead>
+                                <tbody id="tableBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="mt-3">
+                            <small class="text-muted">
+                                Showing preview of <span id="previewCount">0</span> out of <span id="totalCount">0</span> results
+                            </small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pipeline Info -->
+                <div class="row mt-4">
+                    <div class="col-md-6">
+                        <div class="card">
+                            <div class="card-header">
+                                <h6 class="card-title mb-0">
+                                    <i class="fas fa-info-circle"></i> Pipeline Information
+                                </h6>
+                            </div>
+                            <div class="card-body">
+                                <p>This pipeline discovers restaurants opening in Harris County, TX within the next 30-60 days.</p>
+                                <ul class="list-unstyled">
+                                    <li><i class="fas fa-check text-success"></i> Direct API discovery (fast)</li>
+                                    <li><i class="fas fa-check text-success"></i> AI quality validation</li>
+                                    <li><i class="fas fa-check text-success"></i> Government data enrichment</li>
+                                    <li><i class="fas fa-check text-success"></i> Contact information extraction</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card">
+                            <div class="card-header">
+                                <h6 class="card-title mb-0">
+                                    <i class="fas fa-cogs"></i> Pipeline Steps
+                                </h6>
+                            </div>
+                            <div class="card-body">
+                                <ol class="mb-0">
+                                    <li>Search for restaurant opening announcements</li>
+                                    <li>Extract and validate opening dates (30-60 days)</li>
+                                    <li>Find official restaurant websites and contact info</li>
+                                    <li>AI validation and quality scoring</li>
+                                    <li>Government data cross-referencing (TABC + Permits)</li>
+                                    <li>Generate comprehensive lead reports</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>
